@@ -1,3 +1,64 @@
+# my-excalidraw
+
+**Excalidraw that AI agents can draw on. A self-hosted whiteboard with an MCP server, so Claude reads, sketches and rearranges your diagrams live, with versioned history and conflict-safe edits.**
+
+[![MCP server CI](https://github.com/myselfshravan/my-excalidraw/actions/workflows/ci.yml/badge.svg)](https://github.com/myselfshravan/my-excalidraw/actions/workflows/ci.yml)
+
+Live: **https://my-excalidraw-six.vercel.app**
+
+## What it adds on top of Excalidraw
+
+- **An MCP server for your whiteboard** ([`mcp-server/`](mcp-server/README.md)). It has 17 tools to list, create, read, search, draw, update, arrange, group, delete and roll back. Ask Claude for an architecture diagram and watch the shapes, labels and bound arrows appear on your canvas.
+- **Agent-grade drawing primitives.** You can batch `add_elements` with in-call `ref`s, so shapes and the arrows between them land in one round trip. Arrows bind to shape edges and re-route when shapes move. Frames, groups, z-order, align, distribute and grid layout are all there.
+- **Workspaces.** Any share link becomes a named workspace, and there's an in-app switcher to jump between them.
+- **Versioned scenes with conflict detection.** Every write claims `version + 1` in a Firestore transaction. A stale writer, whether a browser tab or the agent, is refused rather than allowed to clobber newer work. Full history, one-call restore.
+- **Your own backend.** Share links are stored in your own Firebase Storage instead of json.excalidraw.com. Edits auto-save back to the active link, and the end-to-end encryption still holds: the key never leaves the URL fragment.
+
+## How it works
+
+```mermaid
+flowchart LR
+    U[You in the browser<br/>excalidraw-app] -- "encrypted scene blob<br/>(AES-GCM + pako)" --> ST[(Firebase Storage<br/>files/shareLinks/&lt;id&gt;)]
+    U -- "claim version n+1" --> FS[(Firestore<br/>scene_versions · mcp_workspaces)]
+    A[Claude / any MCP client] -- stdio --> M[my-excalidraw-mcp]
+    M -- "same wire format,<br/>same key" --> ST
+    M -- "transactional<br/>version claim" --> FS
+    FS -. "version moved:<br/>refresh / refuse stale write" .-> U
+```
+
+The MCP server is a port of Excalidraw's own encode and encryption code. It reads and writes the exact blobs the web app does, so an agent's edit shows up in your browser tab as soon as it refreshes. Both sides use the same version contract, so neither can silently overwrite the other.
+
+## Quickstart
+
+**Web app**
+
+```bash
+yarn install
+yarn start            # http://localhost:3001
+```
+
+**MCP server**
+
+```bash
+cd mcp-server
+npm install
+npm test              # builds, then runs the unit tests (no Firebase needed)
+```
+
+Then wire it into Claude Code with a Firebase service account. The full walkthrough is in [`mcp-server/README.md`](mcp-server/README.md#setup-local-stdio).
+
+## Tech stack
+
+- **Excalidraw** (React + TypeScript, Vite) for the editor, tracking upstream
+- **Model Context Protocol SDK**, **zod** and **firebase-admin** for the MCP server
+- **Firebase Storage + Firestore** for the encrypted scenes, the workspace registry and version history
+- **Web Crypto AES-GCM + pako**, wire-compatible with excalidraw.com share links
+- **Vercel** to host the app, **node:test** and GitHub Actions for CI
+
+---
+
+_Everything below is the upstream Excalidraw README._
+
 <a href="https://excalidraw.com/" target="_blank" rel="noopener">
   <picture>
     <source media="(prefers-color-scheme: dark)" alt="Excalidraw" srcset="https://excalidraw.nyc3.cdn.digitaloceanspaces.com/github/excalidraw_github_cover_2_dark.png" />
